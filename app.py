@@ -6,6 +6,7 @@ import html
 import math
 import re
 import shutil
+import sys
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -16,6 +17,7 @@ from src.devices import (
     list_input_devices,
     list_loopback_devices,
     loopback_available,
+    loopback_install_message,
     refresh_portaudio,
 )
 from src.recorder import recording_status, start_recording, stop_recording
@@ -238,6 +240,30 @@ def _language(value: str) -> str | None:
     return None if value == "auto" else value
 
 
+def _whisper_size(label: str) -> str:
+    return label.split("(")[0].strip()
+
+
+def _mic_silent_message() -> str:
+    if sys.platform == "darwin":
+        where = "システム設定の「プライバシーとセキュリティ > マイク」"
+    else:
+        where = "Windows の「設定 > プライバシーとセキュリティ > マイク」"
+    return f"マイクから音声が届いていません。{where}でアクセスが許可されているか、正しいマイクを選んでいるか確認してください。"
+
+
+def _system_silent_message() -> str:
+    if sys.platform == "darwin":
+        return (
+            "まだ会議の音声を受信していません。会議アプリの出力先が BlackHole になっているか、"
+            "選んだ装置が合っているか確認してください。"
+        )
+    return (
+        "まだシステム音声を受信していません。会議の音声がこの PC で再生されているか、"
+        "再生デバイスの選択が正しいか確認してください。"
+    )
+
+
 def _history_choices() -> list[tuple[str, str]]:
     files = sorted(SUMMARIES_DIR.glob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True)
     choices = []
@@ -269,7 +295,7 @@ def refresh_devices():
         gr.update(choices=mics, value=mics[0]),
         gr.update(choices=systems, value=systems[0]),
         notice(
-            f"マイク {len(mics) - 1} 件、再生デバイス {len(systems) - 1} 件を検出しました。", "info"
+            f"マイク {len(mics) - 1} 件、システム音声 {len(systems) - 1} 件を検出しました。", "info"
         ),
     )
 
@@ -277,9 +303,7 @@ def refresh_devices():
 def on_start(mode_label: str, mic_label: str, system_label: str):
     mode = MODE_LABELS[mode_label]
     if mode in ("system", "both") and not loopback_available():
-        raise gr.Error(
-            "システム音声の収録に必要な PyAudioWPatch がインストールされていません。"
-        )
+        raise gr.Error(loopback_install_message())
     try:
         start_recording(
             mode=mode,
@@ -312,19 +336,9 @@ def on_tick():
     if st["elapsed"] >= 5:
         silent = [TRACK_JA[k] for k, v in st["peaks"].items() if v < SILENT_PEAK]
         if "マイク" in silent:
-            out[status] = notice(
-                "マイクから音声が届いていません。Windows の「設定 > プライバシーとセキュリティ > マイク」"
-                "でアクセスが許可されているか、正しいマイクを選んでいるか確認してください。",
-                "warning",
-                "マイクが無音です",
-            )
+            out[status] = notice(_mic_silent_message(), "warning", "マイクが無音です")
         elif silent:
-            out[status] = notice(
-                "まだシステム音声を受信していません。会議の音声がこの PC で再生されているか、"
-                "再生デバイスの選択が正しいか確認してください。",
-                "warning",
-                "システム音声が無音です",
-            )
+            out[status] = notice(_system_silent_message(), "warning", "システム音声が無音です")
     return out
 
 
@@ -375,7 +389,7 @@ def on_stop(title: str, mode_label: str, whisper_model: str, language: str):
         yield {
             **done,
             status: notice(
-                "録音は保存しましたが、音声がほぼ無音でした。デバイスの選択と Windows のマイク設定を確認してください。",
+                "録音は保存しましたが、音声がほぼ無音でした。デバイスの選択とマイクの許可を確認してください。",
                 "warning",
                 "音声が記録されていません",
             ),
@@ -384,7 +398,7 @@ def on_stop(title: str, mode_label: str, whisper_model: str, language: str):
 
     thread, state, box = _track(
         lambda report: transcribe(
-            path, model_size=whisper_model, language=_language(language), on_progress=report
+            path, model_size=_whisper_size(whisper_model), language=_language(language), on_progress=report
         )
     )
     while thread.is_alive():
@@ -468,7 +482,7 @@ def process_upload(audio_file, title: str, whisper_model: str, language: str):
 
     thread, state, box = _track(
         lambda report: transcribe(
-            path, model_size=whisper_model, language=_language(language), on_progress=report
+            path, model_size=_whisper_size(whisper_model), language=_language(language), on_progress=report
         )
     )
     while thread.is_alive():
@@ -574,15 +588,19 @@ with gr.Blocks(title="micAI 議事録作成システム", fill_width=True) as de
                     _step(2, "収録方法", "音声の取り込み元を選びます。")
                     mode = gr.Radio(
                         list(MODE_LABELS.keys()),
-                        value="対面の会議（マイク）",
+                        value="対面の会議",
                         label="会議の形式",
                     )
                     mic = gr.Dropdown(_mic_choices(), value=DEFAULT_MIC, label="マイク")
                     system = gr.Dropdown(
                         _system_choices(),
                         value=DEFAULT_SPEAKER,
-                        label="会議音声の再生デバイス",
-                        info="Meet や Zoom の音声が聞こえているスピーカー／ヘッドホンを選びます。",
+                        label="会議音声の装置" if sys.platform == "darwin" else "会議音声の再生デバイス",
+                        info=(
+                            "BlackHole など、会議アプリの出力先にしている装置を選びます。"
+                            if sys.platform == "darwin"
+                            else "Meet や Zoom の音声が聞こえているスピーカー／ヘッドホンを選びます。"
+                        ),
                         visible=False,
                     )
                     refresh_btn = gr.Button(
@@ -592,7 +610,7 @@ with gr.Blocks(title="micAI 議事録作成システム", fill_width=True) as de
                     _step(3, "文字起こしの設定")
                     with gr.Row(elem_classes=["pair"]):
                         whisper_model = gr.Dropdown(
-                            WHISPER_MODELS, value="base", label="精度（Whisper モデル）"
+                            WHISPER_MODELS, value=WHISPER_MODELS[0], label="精度（Whisper モデル）"
                         )
                         language = gr.Dropdown(LANGUAGES, value="ja", label="話されている言語")
 
@@ -641,7 +659,7 @@ with gr.Blocks(title="micAI 議事録作成システム", fill_width=True) as de
                     _step(2, "文字起こしの設定")
                     with gr.Row(elem_classes=["pair"]):
                         up_model = gr.Dropdown(
-                            WHISPER_MODELS, value="base", label="精度（Whisper モデル）"
+                            WHISPER_MODELS, value=WHISPER_MODELS[0], label="精度（Whisper モデル）"
                         )
                         up_lang = gr.Dropdown(LANGUAGES, value="ja", label="話されている言語")
                     run_btn = gr.Button("議事録を作成", variant="primary", elem_classes=["btn-lg"])

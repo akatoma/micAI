@@ -11,20 +11,15 @@
 - **オンライン**: システム音声収録
 - **ハイブリッド**
 - 録音を文字起こしし、議事録で要約
-- 外部音声ファイルからも議事録を作成可能
+- 既存の音声ファイルからも議事録を作成
 
 ## セットアップ
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-copy .env.example .env
-```
+Windows と Mac で、同じ `start.py` を使います。初回だけ、必要なものを自動で入れます。
 
 ### 要約用 LLM
 
-1. **Ollama**
+　**Ollama**
    1. https://ollama.com/でインストール
    2. `irm https://ollama.com/install.ps1 | iex`
    3. `ollama pull llama3.2`
@@ -33,20 +28,29 @@ copy .env.example .env
 
 ## 起動
 
-```powershell
-.\.venv\Scripts\Activate.ps1
-python app.py
-```
-ブラウザでmicAIが開きます。
+**Windows**: `micAI.bat` をダブルクリックします。または `py start.py` を実行します。
 
-## オンラインの収録ポイント
+**Mac**: ターミナルで`python3 start.py`を実行します。
 
-## オンライン会議を録音するとき
+
+## オンライン会議を録音するときの注意
+
+### Windows
 
 1. 会議を始め、スピーカーまたはヘッドホンから音声が聞こえる状態にする
 2. アプリで「オンライン会議」を選ぶ
 3. 実際に音が出ている再生デバイスを選ぶ（通常は「既定の再生デバイス」のままでよい）
 4. 収録を開始する
+
+### Mac
+
+macOS はパソコンの再生音を直接録れません。次の準備が必要です。
+
+1. [BlackHole](https://existential.audio/blackhole/) をインストールする
+2. 「Audio MIDI 設定」で複数出力装置を作り、BlackHole とスピーカーの両方に出力する
+3. 会議アプリの出力先をその複数出力装置にする
+4. micAI で「オンライン会議」を選び、会議音声の装置に BlackHole を選ぶ
+5. 初回の録音で、システム設定の「プライバシーとセキュリティ > マイク」からターミナルを許可する
 
 収録中は音量の目安が表示されます。5秒以上音が来ないと警告が出ます。
 
@@ -57,10 +61,9 @@ python app.py
 | 録音 WAV | `recordings/` |
 | Markdown 議事録 | `summaries/` |
 
+## 使用技術
 
-###　使用技術
 - Python
 - Gradio（ブラウザの操作画面）
 - faster-whisper（音声の文字起こし）
-- Ollama 
-- マイク録音と、パソコンから出る音の取り込み（Windows）
+- Ollama（議事録の要約）

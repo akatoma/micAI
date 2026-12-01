@@ -1,7 +1,12 @@
-"""Audio device discovery helpers for Windows (mic + WASAPI loopback)."""
+"""Audio device discovery.
+
+Windows records meeting audio with WASAPI loopback. macOS has no equivalent,
+so meeting audio is an input from a virtual device such as BlackHole.
+"""
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 
 import sounddevice as sd
@@ -33,23 +38,34 @@ def _hostapi_index(name: str) -> int | None:
     return None
 
 
-def list_input_devices() -> list[AudioDevice]:
-    """Microphones from a single host API so each device is listed once.
+def _preferred_input_hostapi() -> int | None:
+    """One host API so each physical device is listed once."""
+    for name in ("WASAPI", "Core Audio", "MME"):
+        found = _hostapi_index(name)
+        if found is not None:
+            return found
+    return None
 
-    WDM-KS is skipped: it rejects callback streams on many laptop drivers.
-    WASAPI is preferred because it exposes full device names; MME is the fallback.
-    """
-    hostapi = _hostapi_index("WASAPI")
-    if hostapi is None:
-        hostapi = _hostapi_index("MME")
+
+def _is_virtual_audio(name: str) -> bool:
+    lowered = name.lower()
+    return any(token in lowered for token in ("blackhole", "soundflower", "background music"))
+
+
+def _inputs(hostapi: int | None, *, virtual: bool | None) -> list[AudioDevice]:
     devices: list[AudioDevice] = []
     for index, info in enumerate(sd.query_devices()):
-        if info["max_input_channels"] <= 0 or info["hostapi"] != hostapi:
+        if info["max_input_channels"] <= 0:
+            continue
+        if hostapi is not None and info["hostapi"] != hostapi:
+            continue
+        name = str(info["name"])
+        if virtual is not None and _is_virtual_audio(name) != virtual:
             continue
         devices.append(
             AudioDevice(
                 index=index,
-                name=str(info["name"]),
+                name=name,
                 channels=int(info["max_input_channels"]),
                 sample_rate=float(info["default_samplerate"]),
             )
@@ -57,11 +73,20 @@ def list_input_devices() -> list[AudioDevice]:
     return devices
 
 
-def list_loopback_devices() -> list[AudioDevice]:
-    """Playback devices that can be captured through WASAPI loopback.
+def list_input_devices() -> list[AudioDevice]:
+    """Microphones. Virtual meeting-audio devices are omitted on macOS."""
+    virtual = False if sys.platform == "darwin" else None
+    return _inputs(_preferred_input_hostapi(), virtual=virtual)
 
-    Indices are PyAudioWPatch indices, not sounddevice indices.
+
+def list_loopback_devices() -> list[AudioDevice]:
+    """Meeting-audio devices.
+
+    On Windows the indices belong to PyAudioWPatch, not sounddevice.
+    On macOS they are Core Audio inputs from BlackHole or a similar driver.
     """
+    if sys.platform == "darwin":
+        return _inputs(_preferred_input_hostapi(), virtual=True)
     if pyaudio is None:
         return []
     pa = pyaudio.PyAudio()
@@ -80,4 +105,15 @@ def list_loopback_devices() -> list[AudioDevice]:
 
 
 def loopback_available() -> bool:
+    if sys.platform == "darwin":
+        return True
     return pyaudio is not None
+
+
+def loopback_install_message() -> str:
+    if sys.platform == "darwin":
+        return (
+            "Mac で会議の音声を録るには BlackHole を入れて、"
+            "会議アプリの出力先を BlackHole にしてください。"
+        )
+    return "システム音声の収録に必要な PyAudioWPatch がインストールされていません。"

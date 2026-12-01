@@ -6,6 +6,7 @@ Each source is captured at its device's native sample rate (WASAPI rejects
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -17,7 +18,7 @@ import sounddevice as sd
 import soundfile as sf
 from scipy.signal import resample_poly
 
-from .devices import pyaudio
+from .devices import loopback_install_message, pyaudio
 
 TARGET_SR = 16000
 # WASAPI loopback delivers no buffers while nothing is playing; gaps longer
@@ -119,7 +120,7 @@ class RecordingSession:
             if self.mode in ("mic", "both"):
                 self._open_mic()
             if self.mode in ("system", "both"):
-                self._open_loopback()
+                self._open_system()
             for stream in self._sd_streams:
                 stream.start()
             for stream in self._pa_streams:
@@ -130,39 +131,53 @@ class RecordingSession:
         self._active = True
 
     def _open_mic(self) -> None:
-        device = self.mic_device if self.mic_device is not None else sd.default.device[0]
+        self._open_input(
+            self.mic_device if self.mic_device is not None else sd.default.device[0],
+            track_name="mic",
+            fill_gaps=False,
+        )
+
+    def _open_system(self) -> None:
+        if sys.platform == "darwin":
+            if self.system_device is None:
+                raise RuntimeError(loopback_install_message())
+            self._open_input(self.system_device, track_name="system", fill_gaps=True)
+            return
+        self._open_wasapi_loopback()
+
+    def _open_input(self, device: int, *, track_name: str, fill_gaps: bool) -> None:
         info = sd.query_devices(device, "input")
         rate = int(info["default_samplerate"])
-        track = _Track(rate, self.started_at, fill_gaps=False)
-        self._tracks["mic"] = track
+        channels = max(1, min(2, int(info["max_input_channels"])))
+        track = _Track(rate, self.started_at, fill_gaps=fill_gaps)
+        self._tracks[track_name] = track
+        kind = "マイク" if track_name == "mic" else "システム音声"
 
         def callback(indata, frames, time_info, status):  # noqa: ARG001
             if status.input_overflow:
                 track.overflows += 1
-            track.push(indata[:, 0].astype(np.float32, copy=True))
+            mono = indata.mean(axis=1) if indata.ndim > 1 else indata[:, 0]
+            track.push(mono.astype(np.float32, copy=True))
 
         try:
             stream = sd.InputStream(
                 samplerate=rate,
-                channels=1,
+                channels=channels,
                 dtype="float32",
                 device=device,
                 callback=callback,
             )
         except sd.PortAudioError as exc:
-            raise RuntimeError(
-                f"マイク「{info['name']}」を開けませんでした（{exc}）。"
-                "Windows の設定でマイクへのアクセスが許可されているか、"
-                "他のアプリが占有していないか確認してください。"
-            ) from exc
+            if sys.platform == "darwin":
+                hint = "システム設定の「プライバシーとセキュリティ > マイク」で許可されているか確認してください。"
+            else:
+                hint = "Windows の「設定 > プライバシーとセキュリティ > マイク」で許可されているか確認してください。"
+            raise RuntimeError(f"{kind}「{info['name']}」を開けませんでした（{exc}）。{hint}") from exc
         self._sd_streams.append(stream)
 
-    def _open_loopback(self) -> None:
+    def _open_wasapi_loopback(self) -> None:
         if pyaudio is None:
-            raise RuntimeError(
-                "システム音声の収録には PyAudioWPatch が必要です。"
-                "`pip install -r requirements.txt` を実行してください。"
-            )
+            raise RuntimeError(loopback_install_message())
         self._pa = pa = pyaudio.PyAudio()
         try:
             if self.system_device is None:
