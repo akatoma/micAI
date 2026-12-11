@@ -1,4 +1,6 @@
 gradio>=4.44.0
+# Gradio 4.x は HfFolder を使う。huggingface_hub 1.0 で削除されたため上限を付ける
+huggingface_hub>=0.25.0,<1.0
 sounddevice>=0.5.1
 numpy>=1.26.0
 scipy>=1.11.0

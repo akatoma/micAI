@@ -20,17 +20,18 @@ Windows と Mac で、同じ `start.py` を使います。初回だけ、必要�
 ### 要約用 LLM
 
 　**Ollama**
-   1. https://ollama.com/でインストール
-   2. `irm https://ollama.com/install.ps1 | iex`
-   3. `ollama pull llama3.2`
-   4. Ollama を起動したままにする
+   ターミナルで
+   `irm https://ollama.com/install.ps1 | iex`(Windows)　
+   `curl -fsSL https://ollama.com/install.sh | sh`　(Mac)
+   を実行します
+   終了したら`exit`を打ち込んでOllmaのCLIを閉じてください。
 
 
 ## 起動
 
 **Windows**: `micAI.bat` をダブルクリックします。または `py start.py` を実行します。
 
-**Mac**: ターミナルで`python3 start.py`を実行します。
+**Mac**: ターミナルで`cd micAI`の後`python3 start.py`を実行します。
 
 
 ## オンライン会議を録音するときの注意
