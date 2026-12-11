@@ -80,6 +80,12 @@ def open_when_ready() -> None:
 def main() -> int:
     open_browser = "--no-browser" not in sys.argv
 
+    if sys.version_info < (3, 10):
+        log(
+            f"Python {sys.version_info.major}.{sys.version_info.minor} です。"
+            "推奨は 3.10 以上です（Homebrew なら `brew install python@3.12`）。"
+        )
+
     if _answers(URL):
         log(f"micAI は起動済みです。{URL} を開きます。")
         if open_browser:

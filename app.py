@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import inspect
 import math
 import re
 import shutil
@@ -12,6 +13,14 @@ from datetime import datetime
 from pathlib import Path
 
 import gradio as gr
+
+
+def _kwargs(fn, **kwargs):
+    """渡せる引数だけ残す（Gradio 4 / 5 / 6 の差を吸収）。"""
+    params = inspect.signature(fn).parameters
+    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return kwargs
+    return {k: v for k, v in kwargs.items() if k in params}
 
 from src.devices import (
     list_input_devices,
@@ -156,14 +165,26 @@ def header() -> str:
 
 
 def _html(value: str = "", **kwargs) -> gr.HTML:
+    # apply_default_css / padding は Gradio 6 以降。古い版では無視する
     return gr.HTML(
-        value,
-        elem_classes=["plain"],
-        apply_default_css=False,
-        padding=False,
-        container=False,
-        **kwargs,
+        **_kwargs(
+            gr.HTML.__init__,
+            value=value,
+            elem_classes=["plain"],
+            apply_default_css=False,
+            padding=False,
+            container=False,
+            **kwargs,
+        )
     )
+
+
+def _markdown(**kwargs) -> gr.Markdown:
+    # Gradio 4 は buttons= がなく show_copy_button= を使う
+    params = inspect.signature(gr.Markdown.__init__).parameters
+    if "buttons" not in params and kwargs.pop("buttons", None) == ["copy"]:
+        kwargs["show_copy_button"] = True
+    return gr.Markdown(**_kwargs(gr.Markdown.__init__, **kwargs))
 
 
 def _step(number: int, title: str, lead: str | None = None) -> gr.HTML:
@@ -1108,7 +1129,17 @@ def delete_saved(stem: str | None, kind: str, panel: str = "minutes"):
 
 # ---------------------------------------------------------------- layout
 
-with gr.Blocks(title="micAI 議事録作成システム", fill_width=True) as demo:
+# Gradio 4 は theme/css を Blocks に、Gradio 6 は launch() に渡す
+_THEME = build_theme()
+with gr.Blocks(
+    **_kwargs(
+        gr.Blocks.__init__,
+        title="micAI 議事録作成システム",
+        fill_width=True,
+        theme=_THEME,
+        css=CSS,
+    )
+) as demo:
     header_html = _html(header())
 
     with gr.Tabs(elem_classes=["main-tabs"]):
@@ -1181,11 +1212,11 @@ with gr.Blocks(title="micAI 議事録作成システム", fill_width=True) as de
                             txt_dl = _download("文字起こし")
                         with gr.Tabs(elem_classes=["sub-tabs"]):
                             with gr.Tab("議事録"):
-                                minutes_md = gr.Markdown(
+                                minutes_md = _markdown(
                                     elem_classes=["minutes", "minutes-panel"], buttons=["copy"]
                                 )
                             with gr.Tab("文字起こし"):
-                                transcript_out = gr.Markdown(
+                                transcript_out = _markdown(
                                     elem_classes=["minutes", "minutes-panel", "transcript"],
                                     buttons=["copy"],
                                 )
@@ -1223,11 +1254,11 @@ with gr.Blocks(title="micAI 議事録作成システム", fill_width=True) as de
                             up_txt_dl = _download("文字起こし")
                         with gr.Tabs(elem_classes=["sub-tabs"]):
                             with gr.Tab("議事録"):
-                                up_minutes = gr.Markdown(
+                                up_minutes = _markdown(
                                     elem_classes=["minutes", "minutes-panel"], buttons=["copy"]
                                 )
                             with gr.Tab("文字起こし"):
-                                up_transcript = gr.Markdown(
+                                up_transcript = _markdown(
                                     elem_classes=["minutes", "minutes-panel", "transcript"],
                                     buttons=["copy"],
                                 )
@@ -1284,11 +1315,11 @@ with gr.Blocks(title="micAI 議事録作成システム", fill_width=True) as de
                 with gr.Column(scale=1, elem_classes=["main-col"]):
                     with gr.Tabs(elem_classes=["sub-tabs"]):
                         with gr.Tab("議事録") as history_md_tab:
-                            history_md = gr.Markdown(
+                            history_md = _markdown(
                                 elem_classes=["minutes", "minutes-panel"], buttons=["copy"]
                             )
                         with gr.Tab("文字起こし") as history_tx_tab:
-                            history_tx = gr.Markdown(
+                            history_tx = _markdown(
                                 elem_classes=["minutes", "minutes-panel", "transcript"],
                                 buttons=["copy"],
                             )
@@ -1433,9 +1464,12 @@ with gr.Blocks(title="micAI 議事録作成システム", fill_width=True) as de
 
 if __name__ == "__main__":
     demo.queue(default_concurrency_limit=8).launch(
-        server_name="127.0.0.1",
-        server_port=7860,
-        inbrowser=False,
-        theme=build_theme(),
-        css=CSS,
+        **_kwargs(
+            demo.launch,
+            server_name="127.0.0.1",
+            server_port=7860,
+            inbrowser=False,
+            theme=_THEME,
+            css=CSS,
+        )
     )
