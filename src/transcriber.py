@@ -6,6 +6,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+import gc
+import os
+
 import numpy as np
 import soundfile as sf
 from faster_whisper import WhisperModel
@@ -24,8 +27,19 @@ def get_model(model_size: str = "base", device: str = "cpu") -> WhisperModel:
     global _model, _model_name
     key = f"{model_size}:{device}"
     if _model is None or _model_name != key:
+        if _model is not None:
+            _model = None
+            gc.collect()
         compute_type = "int8" if device == "cpu" else "float16"
-        _model = WhisperModel(model_size, device=device, compute_type=compute_type)
+        # One model per process. Fewer threads so MKL does not ask for a huge workspace.
+        threads = min(4, os.cpu_count() or 1)
+        _model = WhisperModel(
+            model_size,
+            device=device,
+            compute_type=compute_type,
+            cpu_threads=threads,
+            num_workers=1,
+        )
         _model_name = key
     return _model
 
@@ -69,7 +83,8 @@ def transcribe(
         audio,
         language=language,
         vad_filter=True,
-        beam_size=5,
+        beam_size=1,
+        condition_on_previous_text=False,
     )
     parts: list[str] = []
     for seg in segments_iter:

@@ -508,11 +508,46 @@ button.stop[disabled] {
   opacity: 1 !important;
   cursor: not-allowed !important;
 }
-.action-row {
-  gap: 16px !important;
+button.rec-start {
+  width: 100% !important;
 }
-.action-row button {
-  flex: 1 1 0;
+/* 収録中: 左に一時停止・キャンセル、右に議事録作成 */
+.rec-actions {
+  display: grid !important;
+  grid-template-columns: 240px minmax(0, 1fr) !important;
+  align-items: stretch !important;
+  gap: 12px !important;
+  width: 100% !important;
+}
+.rec-actions > .rec-side,
+.rec-actions > .rec-main {
+  min-width: 0 !important;
+  width: auto !important;
+  align-self: stretch !important;
+}
+.rec-side {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  height: 100% !important;
+}
+.rec-side button {
+  flex: 1 1 0 !important;
+  width: 100% !important;
+  min-height: 52px !important;
+}
+.rec-main {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+}
+.rec-main .rec-stop,
+.rec-actions button.rec-stop {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 112px !important;
+  white-space: normal !important;
 }
 
 /* Clicking a control must not draw a focus frame. */
@@ -713,37 +748,55 @@ button.stop[disabled] {
   border-radius: 12px !important;
 }
 .minutes h1 {
-  margin: 0 0 16px !important;
-  padding-bottom: 8px;
+  margin: 0 0 24px !important;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--gray-420);
   color: var(--gray-900) !important;
   font-size: 28px !important;
   line-height: 1.5 !important;
+  font-weight: 700 !important;
 }
 .minutes h2 {
-  margin: 32px 0 8px !important;
-  padding-left: 12px;
+  margin: 36px 0 12px !important;
+  padding: 4px 0 4px 14px;
   border-left: 6px solid var(--blue-900);
   color: var(--gray-900) !important;
   font-size: 20px !important;
   line-height: 1.6 !important;
+  font-weight: 700 !important;
+}
+.minutes h2:first-of-type {
+  margin-top: 8px !important;
 }
 .minutes h3 {
   margin: 24px 0 8px !important;
   color: var(--gray-900) !important;
   font-size: 18px !important;
+  font-weight: 700 !important;
 }
 .transcript p {
   white-space: pre-wrap;
 }
-.minutes p,
-.minutes li {
+.minutes p {
+  margin: 0 0 12px !important;
   font-size: 16px !important;
-  line-height: 1.8 !important;
+  line-height: 1.9 !important;
+  color: var(--gray-800) !important;
+}
+.minutes li {
+  margin: 0 0 8px !important;
+  font-size: 16px !important;
+  line-height: 1.9 !important;
+  color: var(--gray-800) !important;
 }
 .minutes ul,
 .minutes ol {
+  margin: 0 0 12px !important;
   padding-left: 1.5em !important;
+}
+.minutes ul.contains-task-list,
+.minutes li.task-list-item {
+  list-style: none;
 }
 .results textarea {
   font-size: 15px !important;
@@ -753,6 +806,34 @@ button.stop[disabled] {
   gap: 8px !important;
   flex-wrap: wrap !important;
   align-items: center !important;
+}
+.group-label {
+  margin: 24px 0 8px !important;
+  color: var(--gray-600) !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  line-height: 24px !important;
+}
+.group-box,
+.delete-box {
+  gap: 8px !important;
+  padding: 16px !important;
+  border: 1px solid #e6e6e6 !important;
+  border-radius: 8px !important;
+  background: #fafafa !important;
+}
+.group-box .downloads,
+.deletes {
+  gap: 8px !important;
+  flex-wrap: wrap !important;
+}
+.group-box button.stop,
+.delete-box button.stop {
+  width: 100% !important;
+}
+.group-box button.dl {
+  flex: 1 1 auto !important;
+  justify-content: center !important;
 }
 button.dl {
   flex: none !important;

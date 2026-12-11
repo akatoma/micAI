@@ -95,16 +95,24 @@ class RecordingSession:
     _pa: object | None = None
     _pa_streams: list = field(default_factory=list)
     _active: bool = False
+    _paused: bool = False
+    _paused_at: float = 0.0
+    _paused_total: float = 0.0
 
     @property
     def is_recording(self) -> bool:
         return self._active
 
     @property
+    def is_paused(self) -> bool:
+        return self._paused
+
+    @property
     def elapsed_seconds(self) -> float:
         if not self._active:
             return 0.0
-        return time.monotonic() - self.started_at
+        now = self._paused_at if self._paused else time.monotonic()
+        return max(0.0, now - self.started_at - self._paused_total)
 
     def levels(self) -> dict[str, float]:
         return {name: track.current_level() for name, track in self._tracks.items()}
@@ -129,6 +137,35 @@ class RecordingSession:
             self._close_streams()
             raise
         self._active = True
+
+    def pause(self) -> None:
+        if not self._active or self._paused:
+            raise RuntimeError("一時停止できる収録がありません")
+        self._paused = True
+        self._paused_at = time.monotonic()
+        for stream in self._sd_streams:
+            stream.stop()
+        for stream in self._pa_streams:
+            stream.stop_stream()
+
+    def resume(self) -> None:
+        if not self._active or not self._paused:
+            raise RuntimeError("再開できる収録がありません")
+        paused_for = time.monotonic() - self._paused_at
+        self._paused_total += paused_for
+        for track in self._tracks.values():
+            track.started += paused_for
+        self._paused = False
+        for stream in self._sd_streams:
+            stream.start()
+        for stream in self._pa_streams:
+            stream.start_stream()
+
+    def discard(self) -> None:
+        self._active = False
+        self._paused = False
+        self._close_streams()
+        self._tracks.clear()
 
     def _open_mic(self) -> None:
         self._open_input(
@@ -222,13 +259,15 @@ class RecordingSession:
         for stream in self._sd_streams:
             try:
                 stream.stop()
-            finally:
-                stream.close()
+            except Exception:
+                pass
+            stream.close()
         for stream in self._pa_streams:
             try:
                 stream.stop_stream()
-            finally:
-                stream.close()
+            except Exception:
+                pass
+            stream.close()
         self._sd_streams = []
         self._pa_streams = []
         if self._pa is not None:
@@ -304,15 +343,40 @@ def stop_recording(output_path: Path) -> tuple[Path, float, dict[str, float]]:
         return path, elapsed, peaks
 
 
+def discard_recording() -> None:
+    """Stop the current recording and throw the audio away."""
+    global _active_session
+    with _session_lock:
+        session = _active_session
+        _active_session = None
+        if session is not None:
+            session.discard()
+
+
+def pause_recording() -> None:
+    with _session_lock:
+        if _active_session is None or not _active_session.is_recording:
+            raise RuntimeError("収録中ではありません")
+        _active_session.pause()
+
+
+def resume_recording() -> None:
+    with _session_lock:
+        if _active_session is None or not _active_session.is_recording:
+            raise RuntimeError("収録中ではありません")
+        _active_session.resume()
+
+
 def recording_status() -> dict:
     with _session_lock:
         session = _active_session
         if session is None or not session.is_recording:
-            return {"recording": False, "elapsed": 0.0, "mode": None, "levels": {}, "peaks": {}}
+            return {"recording": False, "elapsed": 0.0, "mode": None, "levels": {}, "peaks": {}, "paused": False}
         return {
             "recording": True,
             "elapsed": session.elapsed_seconds,
             "mode": session.mode,
             "levels": session.levels(),
             "peaks": session.peaks(),
+            "paused": session.is_paused,
         }
